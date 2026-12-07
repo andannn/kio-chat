@@ -3,7 +3,9 @@ package kio.chat.domain
 import kio.chat.database.*
 import kio.chat.util.hashPassword
 import kio.postgres.conn.PgConnectionPool
+import kio.postgres.conn.exec
 import kio.postgres.conn.useConnection
+import kio.postgres.conn.waitNotification
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow

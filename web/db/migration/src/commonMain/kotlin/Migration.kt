@@ -3,8 +3,9 @@ import kio.chat.db.migrations
 import kio.postgres.conn.openPgConnection
 import kio.postgres.migration.MigrationResult
 import kio.postgres.migration.migrate
+import kotlinx.coroutines.CoroutineScope
 
-suspend fun doMigration(): Boolean {
+suspend fun CoroutineScope.doMigration(): Boolean {
     val host = getEnv("POSTGRES_HOST") ?: "127.0.0.1"
     val port = getEnv("POSTGRES_PORT")?.toIntOrNull() ?: 5432
     val user = getEnv("POSTGRES_USER") ?: "postgres"

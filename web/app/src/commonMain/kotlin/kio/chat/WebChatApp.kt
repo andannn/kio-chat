@@ -149,7 +149,7 @@ private fun loadEnv() = Env(
     tlsKey = getEnv("TLS_KEY") ?: "",
 )
 
-private fun createPgPool(env: Env): PgConnectionPool {
+private fun CoroutineScope.createPgPool(env: Env): PgConnectionPool {
     return PgConnectionPool(3) {
         openPgConnection(
             env.postgresHost,

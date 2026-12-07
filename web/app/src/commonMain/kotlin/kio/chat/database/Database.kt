@@ -1,6 +1,7 @@
 package kio.chat.database
 
 import kio.postgres.conn.PgConnection
+import kio.postgres.conn.exec
 import kio.postgres.conn.param
 import kio.postgres.conn.transaction
 import kio.postgres.conn.query

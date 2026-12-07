@@ -1,5 +1,6 @@
 package kio.chat.db
 
+import kio.postgres.conn.exec
 import kio.postgres.migration.Migration
 
 val migrations
