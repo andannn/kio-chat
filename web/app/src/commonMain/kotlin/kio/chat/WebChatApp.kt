@@ -30,6 +30,7 @@ suspend fun CoroutineScope.chatApp(serverSocket: ServerSocket) {
                 LoggerInterceptor()
             ) {
                 chatLoginRoutes()
+                restoreAuthPublicRoutes()
 
                 get("/app/version") { call ->
                     call.respondText(
@@ -40,6 +41,7 @@ suspend fun CoroutineScope.chatApp(serverSocket: ServerSocket) {
                 }
 
                 inject(AuthSession()) {
+                    restoreAuthProtectedRoutes()
                     get("/") { call -> call.chatMainPage() }
                     roomRoute()
                     websocket("/events") { c -> c.handleObserveUserEvent() }

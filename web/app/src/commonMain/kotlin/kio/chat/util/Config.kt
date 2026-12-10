@@ -11,6 +11,21 @@ object Config {
     val APK_DOWNLOAD_DIRECTORY: String
         get() = kio.async.io.getEnv("APK_DOWNLOAD_DIRECTORY") ?: "/opt/kchat/downloads"
 
+    val WEBAUTHN_RP_ID: String
+        get() = kio.async.io.getEnv("WEBAUTHN_RP_ID") ?: "kchat.andannn.duckdns.org"
+
+    const val WEBAUTHN_RP_NAME = "Kio Chat"
+
+    val ANDROID_PACKAGE_NAME: String
+        get() = kio.async.io.getEnv("ANDROID_PACKAGE_NAME") ?: "me.andannn.kio.chat"
+
+    val ANDROID_SHA256_CERT_FINGERPRINTS: List<String>
+        get() = kio.async.io.getEnv("ANDROID_SHA256_CERT_FINGERPRINTS")
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+
     const val UPLOAD_DIR = "./data/uploads/"
     const val ANDROID_APK_URL = "/downloads/kio-chat.apk"
     val ANDROID_APP_VERSION = AppVersion(

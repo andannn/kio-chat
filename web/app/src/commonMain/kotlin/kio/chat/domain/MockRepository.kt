@@ -11,6 +11,8 @@ import kotlin.uuid.Uuid
 class MockRepositoryImpl : Repository, WsSessionRepository by InMemoryWsSessionRepository() {
     private val users = mutableMapOf<String, User>()
     private val sessions = mutableMapOf<String, Session>()
+    private val restoreCredentials = mutableMapOf<String, RestoreCredentialRecord>()
+    private val restoreChallenges = mutableMapOf<String, Long?>()
     private var nextUserId = 1L
 
     private val rooms = mutableListOf(Room(1, "demo的房间"))
@@ -38,6 +40,10 @@ class MockRepositoryImpl : Repository, WsSessionRepository by InMemoryWsSessionR
         return users[userName]
     }
 
+    override suspend fun findUserById(userId: Long): User? {
+        return users.values.find { it.id == userId }
+    }
+
     override suspend fun verifyPassword(user: User, password: String): Boolean =
         user.passwordHash == password
 
@@ -60,6 +66,34 @@ class MockRepositoryImpl : Repository, WsSessionRepository by InMemoryWsSessionR
 
     override suspend fun getSessionById(sessionId: String): Session? {
         return  sessions[sessionId]
+    }
+
+    override suspend fun saveRestoreCredential(credential: RestoreCredentialRecord) {
+        restoreCredentials[credential.credentialId] = credential
+    }
+
+    override suspend fun getRestoreCredential(credentialId: String): RestoreCredentialRecord? {
+        return restoreCredentials[credentialId]
+    }
+
+    override suspend fun updateRestoreCredentialSignCount(credentialId: String, signCount: Long) {
+        restoreCredentials[credentialId]?.let {
+            restoreCredentials[credentialId] = it.copy(signCount = signCount)
+        }
+    }
+
+    override suspend fun deleteRestoreCredentialsByUserId(userId: Long) {
+        restoreCredentials.entries.removeAll { it.value.userId == userId }
+    }
+
+    override suspend fun createRestoreChallenge(challenge: String, userId: Long?) {
+        restoreChallenges[challenge] = userId
+    }
+
+    override suspend fun consumeRestoreChallenge(challenge: String, expectedUserId: Long?): Boolean {
+        if (!restoreChallenges.containsKey(challenge)) return false
+        val storedUserId = restoreChallenges.remove(challenge)
+        return storedUserId == expectedUserId
     }
 
     override suspend fun createRoom(userId: Long, name: String): Room {

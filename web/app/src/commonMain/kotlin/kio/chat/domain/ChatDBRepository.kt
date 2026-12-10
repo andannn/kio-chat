@@ -12,14 +12,29 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
 
+data class RestoreCredentialRecord(
+    val credentialId: String,
+    val userId: Long,
+    val publicKeyX: String,
+    val publicKeyY: String,
+    val signCount: Long,
+)
+
 interface ChatDBRepository {
     fun CoroutineScope.startWatchingMessageEvent(): Job
     suspend fun findUserByUsername(userName: String): User?
+    suspend fun findUserById(userId: Long): User?
     suspend fun verifyPassword(user: User, password: String): Boolean
     suspend fun createUser(userName: String, password: String, nickname: String = userName): User?
     suspend fun createSession(userId: Long): String
     suspend fun deleteSession(sessionId: String)
     suspend fun getSessionById(sessionId: String): Session?
+    suspend fun saveRestoreCredential(credential: RestoreCredentialRecord)
+    suspend fun getRestoreCredential(credentialId: String): RestoreCredentialRecord?
+    suspend fun updateRestoreCredentialSignCount(credentialId: String, signCount: Long)
+    suspend fun deleteRestoreCredentialsByUserId(userId: Long)
+    suspend fun createRestoreChallenge(challenge: String, userId: Long? = null)
+    suspend fun consumeRestoreChallenge(challenge: String, expectedUserId: Long? = null): Boolean
     suspend fun createRoomJoinRequest(roomId: Long, userId: Long): Pair<Long?, CreateRoomJoinRequestError?>
     suspend fun getRoomJoinRequests(ownerId: Long): List<RoomJoinRequest>
     suspend fun approveRoomJoinRequest(requestId: Long, ownerId: Long): Boolean
@@ -137,6 +152,9 @@ class ChatDBRepositoryImpl(
     override suspend fun createUser(userName: String, password: String, nickname: String): User? =
         pgPool.useConnection { it.createUser(userName, hashPassword(password), nickname) }?.toUser()
 
+    override suspend fun findUserById(userId: Long): User? =
+        pgPool.useConnection { it.getUserById(userId) }?.toUser()
+
     override suspend fun createSession(userId: Long): String {
         val sessionId = Uuid.random().toString()
         pgPool.useConnection { it.createSession(userId, sessionId) }
@@ -149,6 +167,44 @@ class ChatDBRepositoryImpl(
 
     override suspend fun getSessionById(sessionId: String): Session? =
         pgPool.useConnection { it.getUserIdBySessionId(sessionId) }?.let { Session(it) }
+
+    override suspend fun saveRestoreCredential(credential: RestoreCredentialRecord) {
+        pgPool.useConnection {
+            it.upsertRestoreCredential(
+                credentialId = credential.credentialId,
+                userId = credential.userId,
+                publicKeyX = credential.publicKeyX,
+                publicKeyY = credential.publicKeyY,
+                signCount = credential.signCount,
+            )
+        }
+    }
+
+    override suspend fun getRestoreCredential(credentialId: String): RestoreCredentialRecord? =
+        pgPool.useConnection { it.getRestoreCredentialById(credentialId) }?.let {
+            RestoreCredentialRecord(
+                credentialId = it.credentialId,
+                userId = it.userId,
+                publicKeyX = it.publicKeyX,
+                publicKeyY = it.publicKeyY,
+                signCount = it.signCount,
+            )
+        }
+
+    override suspend fun updateRestoreCredentialSignCount(credentialId: String, signCount: Long) {
+        pgPool.useConnection { it.updateRestoreCredentialSignCount(credentialId, signCount) }
+    }
+
+    override suspend fun deleteRestoreCredentialsByUserId(userId: Long) {
+        pgPool.useConnection { it.deleteRestoreCredentialsByUserId(userId) }
+    }
+
+    override suspend fun createRestoreChallenge(challenge: String, userId: Long?) {
+        pgPool.useConnection { it.createRestoreChallenge(challenge, userId) }
+    }
+
+    override suspend fun consumeRestoreChallenge(challenge: String, expectedUserId: Long?): Boolean =
+        pgPool.useConnection { it.consumeRestoreChallenge(challenge, expectedUserId) }
 
     override suspend fun createRoomJoinRequest(roomId: Long, userId: Long): Pair<Long?, CreateRoomJoinRequestError?> {
         val (request, error) = pgPool.useConnection { it.createRoomJoinRequest(roomId, userId) }

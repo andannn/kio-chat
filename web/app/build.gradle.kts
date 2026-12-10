@@ -31,9 +31,12 @@ kotlin {
         commonMain.dependencies {
             implementation(project(":domain"))
             implementation(libs.kotlinx.serialization.json)
+            implementation(libs.kotlinx.serialization.cbor)
             implementation(libs.kio.http)
             implementation(libs.kio.compression)
             implementation(libs.hash.sha2)
+            implementation(libs.cryptography.core)
+            implementation(libs.cryptography.provider.optimal)
             implementation(libs.kio.tls)
             implementation(libs.kio.postgres.connection)
             implementation(libs.kio.io)

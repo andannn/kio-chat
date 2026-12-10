@@ -43,13 +43,15 @@ fun EntryProviderScope<NavKey>.registerEntry(navigator: RootNavigator) {
 private fun retainRegisterState(
     navigator: RootNavigator,
     repository: ChatService = getKoin().get(),
+    restoreCredentialManager: RestoreCredentialManager = getKoin().get<RestoreCredentialManager>(),
     snackBarController: SnackBarController = LocalSnackBarController.current
 ) = retainPresenter(
     navigator,
     repository,
+    restoreCredentialManager,
     snackBarController
 ) {
-    RegisterLayoutPresenter(navigator, repository, snackBarController)
+    RegisterLayoutPresenter(navigator, repository, restoreCredentialManager, snackBarController)
 }
 
 sealed interface RegisterUiEvent {
@@ -74,6 +76,7 @@ private data class RegisterLayoutState(
 private class RegisterLayoutPresenter(
     val navigator: RootNavigator,
     val service: ChatService,
+    val restoreCredentialManager: RestoreCredentialManager,
     val snackBarController: SnackBarController
 ) :
     RetainedPresenter<RegisterLayoutState>() {
@@ -115,6 +118,7 @@ private class RegisterLayoutPresenter(
                                     return@launch
                                 }
 
+                                restoreCredentialManager.createRestoreKey()
                                 navigator.clearTopAndGoToMain()
                             }
                         }

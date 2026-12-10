@@ -45,9 +45,10 @@ private fun retainHomeState(
     navigator: MainNavigator,
     service: ChatService = getKoin().get(),
     repository: UserRepository = getKoin().get(),
+    restoreCredentialManager: RestoreCredentialManager = getKoin().get<RestoreCredentialManager>(),
     snackBarController: SnackBarController = LocalSnackBarController.current,
-) = retainPresenter(rootNavigator, navigator, repository, service, snackBarController) {
-    HomeLayoutPresenter(rootNavigator, navigator, repository, service, snackBarController)
+) = retainPresenter(rootNavigator, navigator, repository, service, restoreCredentialManager, snackBarController) {
+    HomeLayoutPresenter(rootNavigator, navigator, repository, service, restoreCredentialManager, snackBarController)
 }
 
 sealed interface HomeUiEvent {
@@ -68,6 +69,7 @@ private class HomeLayoutPresenter(
     val navigator: MainNavigator,
     val repository: UserRepository,
     val service: ChatService,
+    val restoreCredentialManager: RestoreCredentialManager,
     val snackBarController: SnackBarController,
 ) : RetainedPresenter<HomeLayoutState>() {
     private val rooms = repository.observeRooms(::handleApiError).stateInRetainedModel(emptyList())
@@ -112,8 +114,13 @@ private class HomeLayoutPresenter(
     private fun logout() {
         retainedScope.launch {
             val (_, error) = service.logout()
-            if (error != null) handleError(error)
-            else rootNavigator.clearTopAndGoToLogin()
+            if (error != null) {
+                handleError(error)
+                return@launch
+            }
+
+            restoreCredentialManager.clearRestoreKey()
+            rootNavigator.clearTopAndGoToLogin()
         }
     }
 

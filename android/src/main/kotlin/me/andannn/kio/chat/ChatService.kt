@@ -115,6 +115,10 @@ interface ChatService {
     suspend fun downloadApk(destination: File): ApiResult<Unit>
     suspend fun getAppVersion(): ApiResult<AppVersion>
     suspend fun checkLogin(): ApiResult<Unit>
+    suspend fun getRestoreRegisterOptions(): ApiResult<String>
+    suspend fun verifyRestoreRegister(challenge: String, responseJson: String): ApiResult<Unit>
+    suspend fun getRestoreLoginOptions(): ApiResult<String>
+    suspend fun verifyRestoreLogin(challenge: String, responseJson: String): ApiResult<Unit>
 }
 
 data class ApiResult<T>(val value: T?, val error: ApiError?)
@@ -432,6 +436,38 @@ class ChatServiceImpl(
 
     override suspend fun checkLogin(): ApiResult<Unit> = tryGetResult {
         httpClient.get("/")
+    }
+
+    override suspend fun getRestoreRegisterOptions(): ApiResult<String> = tryGetResult {
+        httpClient.post("/auth/restore/register/options").bodyAsText()
+    }
+
+    override suspend fun verifyRestoreRegister(challenge: String, responseJson: String): ApiResult<Unit> = tryGetResult {
+        httpClient.submitForm(
+            url = "/auth/restore/register/verify",
+            formParameters = Parameters.build {
+                append("challenge", challenge)
+                append("responseJson", responseJson)
+            },
+        ) {
+            contentType(ContentType.Application.FormUrlEncoded)
+        }
+    }
+
+    override suspend fun getRestoreLoginOptions(): ApiResult<String> = tryGetResult {
+        httpClient.post("/auth/restore/login/options").bodyAsText()
+    }
+
+    override suspend fun verifyRestoreLogin(challenge: String, responseJson: String): ApiResult<Unit> = tryGetResult {
+        httpClient.submitForm(
+            url = "/auth/restore/login/verify",
+            formParameters = Parameters.build {
+                append("challenge", challenge)
+                append("responseJson", responseJson)
+            },
+        ) {
+            contentType(ContentType.Application.FormUrlEncoded)
+        }
     }
 }
 

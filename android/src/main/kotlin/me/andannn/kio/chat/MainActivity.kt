@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
         var requiredVersion by mutableStateOf<AppVersion?>(null)
 
         val service = getKoin().get<ChatService>()
+        val restoreCredentialManager = getKoin().get<RestoreCredentialManager>()
         lifecycleScope.launch {
             while (true) {
                 val (version, error) = service.getAppVersion()
@@ -45,10 +46,12 @@ class MainActivity : ComponentActivity() {
             while (true) {
                 val (_, error) = service.checkLogin()
                 if (error == null) {
+                    launch { restoreCredentialManager.ensureRestoreKey() }
                     initialScreen = Screen.Main
                     break
                 } else if (error == ApiError.AuthenticationError) {
-                    initialScreen = Screen.Login
+                    val restored = restoreCredentialManager.tryRestoreSignIn()
+                    initialScreen = if (restored) Screen.Main else Screen.Login
                     break
                 } else {
                     delay(10.seconds)

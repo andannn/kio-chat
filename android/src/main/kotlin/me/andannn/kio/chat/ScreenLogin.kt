@@ -43,13 +43,15 @@ fun EntryProviderScope<NavKey>.loginEntry(navigator: RootNavigator) {
 private fun retainAppState(
     navigator: RootNavigator,
     repository: ChatService = getKoin().get(),
+    restoreCredentialManager: RestoreCredentialManager = getKoin().get<RestoreCredentialManager>(),
     snackBarController: SnackBarController = LocalSnackBarController.current
 ) = retainPresenter(
     navigator,
     repository,
+    restoreCredentialManager,
     snackBarController
 ) {
-    LoginLayoutPresenter(navigator, repository, snackBarController)
+    LoginLayoutPresenter(navigator, repository, restoreCredentialManager, snackBarController)
 }
 
 sealed interface LoginUiEvent {
@@ -69,6 +71,7 @@ private data class LoginLayoutState(
 private class LoginLayoutPresenter(
     val navigator: RootNavigator,
     val service: ChatService,
+    val restoreCredentialManager: RestoreCredentialManager,
     val snackBarController: SnackBarController
 ) :
     RetainedPresenter<LoginLayoutState>() {
@@ -97,6 +100,7 @@ private class LoginLayoutPresenter(
                                 return@launch
                             }
 
+                            restoreCredentialManager.createRestoreKey()
                             navigator.clearTopAndGoToMain()
                         }
                     }

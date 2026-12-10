@@ -94,6 +94,126 @@ suspend fun PgConnection.getUserByUsername(userName: String): ChatUserEntity? {
     return ret.firstOrNull()
 }
 
+suspend fun PgConnection.getUserById(userId: Long): ChatUserEntity? {
+    val ret: Flow<ChatUserEntity> = query(
+        """
+        SELECT id, username, password_hash, create_at, nickname
+        FROM users
+        WHERE id = $1
+        LIMIT 1
+        """.trimIndent()
+    ) {
+        param(userId, PostgresInt8Serializer)
+    }
+    return ret.firstOrNull()
+}
+
+suspend fun PgConnection.upsertRestoreCredential(
+    credentialId: String,
+    userId: Long,
+    publicKeyX: String,
+    publicKeyY: String,
+    signCount: Long,
+) {
+    exec(
+        """
+        INSERT INTO restore_credentials (
+            credential_id,
+            user_id,
+            public_key_x,
+            public_key_y,
+            sign_count
+        )
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (credential_id) DO UPDATE SET
+            user_id = EXCLUDED.user_id,
+            public_key_x = EXCLUDED.public_key_x,
+            public_key_y = EXCLUDED.public_key_y,
+            sign_count = EXCLUDED.sign_count
+        """.trimIndent()
+    ) {
+        param(credentialId, PostgresTextSerializer)
+        param(userId, PostgresInt8Serializer)
+        param(publicKeyX, PostgresTextSerializer)
+        param(publicKeyY, PostgresTextSerializer)
+        param(signCount, PostgresInt8Serializer)
+    }
+}
+
+suspend fun PgConnection.getRestoreCredentialById(credentialId: String): RestoreCredentialEntity? {
+    return query<RestoreCredentialEntity>(
+        """
+        SELECT credential_id, user_id, public_key_x, public_key_y, sign_count, create_at
+        FROM restore_credentials
+        WHERE credential_id = $1
+        LIMIT 1
+        """.trimIndent()
+    ) {
+        param(credentialId, PostgresTextSerializer)
+    }.firstOrNull()
+}
+
+suspend fun PgConnection.updateRestoreCredentialSignCount(credentialId: String, signCount: Long) {
+    exec(
+        """
+        UPDATE restore_credentials
+        SET sign_count = $2
+        WHERE credential_id = $1
+        """.trimIndent()
+    ) {
+        param(credentialId, PostgresTextSerializer)
+        param(signCount, PostgresInt8Serializer)
+    }
+}
+
+suspend fun PgConnection.deleteRestoreCredentialsByUserId(userId: Long) {
+    exec("DELETE FROM restore_credentials WHERE user_id = $1") {
+        param(userId, PostgresInt8Serializer)
+    }
+}
+
+suspend fun PgConnection.createRestoreChallenge(challenge: String, userId: Long?) {
+    exec("DELETE FROM restore_challenges WHERE expires_at <= NOW()")
+    exec(
+        """
+        INSERT INTO restore_challenges (challenge, user_id)
+        VALUES ($1, $2)
+        """.trimIndent()
+    ) {
+        param(challenge, PostgresTextSerializer)
+        param(userId, PostgresInt8Serializer.nullable)
+    }
+}
+
+suspend fun PgConnection.consumeRestoreChallenge(challenge: String, expectedUserId: Long? = null): Boolean {
+    @Serializable
+    class ConsumedChallenge(val challenge: PgText)
+
+    val row = if (expectedUserId != null) {
+        query<ConsumedChallenge>(
+            """
+            DELETE FROM restore_challenges
+            WHERE challenge = $1 AND user_id = $2 AND expires_at > NOW()
+            RETURNING challenge
+            """.trimIndent()
+        ) {
+            param(challenge, PostgresTextSerializer)
+            param(expectedUserId, PostgresInt8Serializer)
+        }.firstOrNull()
+    } else {
+        query<ConsumedChallenge>(
+            """
+            DELETE FROM restore_challenges
+            WHERE challenge = $1 AND user_id IS NULL AND expires_at > NOW()
+            RETURNING challenge
+            """.trimIndent()
+        ) {
+            param(challenge, PostgresTextSerializer)
+        }.firstOrNull()
+    }
+    return row != null
+}
+
 
 // The database trigger publishes the notification when the transaction commits.
 suspend fun PgConnection.createMessage(
