@@ -55,7 +55,7 @@ private suspend fun CallContext.handlePasskeyLoginOptions() {
         rpId = Config.WEBAUTHN_RP_ID,
     )
     respondText(
-        Json.encodeToString(options),
+        passkeyOptionsJson.encodeToString(options),
         contentType = ContentType.Application.Json,
         configHeaders = { append(HttpHeaders.CacheControl, "no-store") },
     )
@@ -90,7 +90,7 @@ private suspend fun CallContext.handlePasskeyRegisterOptions() {
         excludeCredentials = existingCredentials,
     )
     respondText(
-        Json.encodeToString(options),
+        passkeyOptionsJson.encodeToString(options),
         contentType = ContentType.Application.Json,
         configHeaders = { append(HttpHeaders.CacheControl, "no-store") },
     )
@@ -138,7 +138,10 @@ private data class AuthenticationOptionsJson(
     val rpId: String,
     val timeout: Long = 60000,
     val userVerification: String = "preferred",
+    val allowCredentials: List<RegistrationOptionsJson.ExcludeCredential> = emptyList(),
 )
+
+private val passkeyOptionsJson = Json { encodeDefaults = true }
 
 private fun PasskeyCredentialRecord.toPasskeyItem(): PasskeyItem = PasskeyItem(
     credentialId = credentialId,

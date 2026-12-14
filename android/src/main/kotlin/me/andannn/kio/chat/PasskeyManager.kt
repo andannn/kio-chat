@@ -96,8 +96,8 @@ class PasskeyManager(
             )
             val result = credentialManager.getCredential(activityContext, request)
             result.credential as? PublicKeyCredential
-        } catch (_: GetCredentialCancellationException) {
-            Timber.tag(TAG).d("Passkey sign-in cancelled by user")
+        } catch (e: GetCredentialCancellationException) {
+            Timber.tag(TAG).d(e, "Passkey sign-in cancelled: %s", e.errorMessage)
             return PasskeyResult.Cancelled
         } catch (_: NoCredentialException) {
             Timber.tag(TAG).d("No passkey found")

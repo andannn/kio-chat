@@ -83,6 +83,14 @@ fun TagConsumer<*>.chatLogin() {
                 ) {
                     +"登录"
                 }
+
+                button(
+                    type = ButtonType.button,
+                    classes = "login-passkey-btn",
+                ) {
+                    attributes["onclick"] = "window.loginWithPasskey()"
+                    +"使用通行密钥登录"
+                }
             }
         }
 

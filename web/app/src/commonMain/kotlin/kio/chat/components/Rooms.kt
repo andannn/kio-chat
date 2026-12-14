@@ -46,9 +46,42 @@ fun TagConsumer<*>.roomAsideMenu(selectedRoomId: Long? = null) {
         roomJoinRequestsButton()
         roomJoinRequestsDialog()
         button(type = ButtonType.button, classes = "logout-button") {
+            attributes["onclick"] = "window.openPasskeyDialog()"
+            +"通行密钥管理"
+        }
+        passkeyManagementDialog()
+        button(type = ButtonType.button, classes = "logout-button") {
             hxPost = "/logout"
             hxSwap = "none"
             +"退出登录"
+        }
+    }
+}
+
+private fun TagConsumer<*>.passkeyManagementDialog() {
+    dialog(classes = "app-dialog") {
+        id = "passkey-dialog"
+        div(classes = "dialog-content") {
+            header(classes = "dialog-header") {
+                h2 { +"通行密钥管理" }
+                button(type = ButtonType.button, classes = "members-close") {
+                    attributes["aria-label"] = "关闭"
+                    attributes["onclick"] = "this.closest('dialog').close()"
+                    +"×"
+                }
+            }
+            div(classes = "passkey-status") {
+                id = "passkey-status"
+            }
+            div(classes = "passkey-list") {
+                id = "passkey-list"
+            }
+            div(classes = "dialog-actions") {
+                button(type = ButtonType.button, classes = "login-submit") {
+                    attributes["onclick"] = "window.bindPasskey()"
+                    +"绑定通行密钥"
+                }
+            }
         }
     }
 }
