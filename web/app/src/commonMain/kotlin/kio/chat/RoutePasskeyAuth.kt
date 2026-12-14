@@ -28,7 +28,6 @@ import kotlin.random.Random
 
 context(_: Repository)
 fun Route.passkeyAuthPublicRoutes() {
-    get("/.well-known/assetlinks.json") { call -> call.handleAssetLinks() }
     route("auth/passkey/login") {
         post("options") { call -> call.handlePasskeyLoginOptions() }
         post("verify") { call -> call.handlePasskeyLoginVerify() }
@@ -45,31 +44,6 @@ fun Route.passkeyAuthProtectedRoutes() {
         get("list") { call -> call.handlePasskeyList() }
         delete("{credentialId}") { call -> call.handlePasskeyDelete() }
     }
-}
-
-private suspend fun CallContext.handleAssetLinks() {
-    val packageNames = listOfNotNull(
-        Config.ANDROID_PACKAGE_NAME,
-        "${Config.ANDROID_PACKAGE_NAME}.debug".takeIf { !Config.ANDROID_PACKAGE_NAME.endsWith(".debug") },
-    )
-    val statements = packageNames.map { pkg ->
-        AssetLinkStatement(
-            relation = listOf(
-                "delegate_permission/common.handle_all_urls",
-                "delegate_permission/common.get_login_creds",
-            ),
-            target = AssetLinkStatement.AssetLinkTarget(
-                namespace = "android_app",
-                package_name = pkg,
-                sha256_cert_fingerprints = Config.ANDROID_SHA256_CERT_FINGERPRINTS,
-            ),
-        )
-    }
-    respondText(
-        Json.encodeToString(statements),
-        contentType = ContentType.Application.Json,
-        configHeaders = { append(HttpHeaders.CacheControl, "public, max-age=3600") },
-    )
 }
 
 context(repo: Repository)
@@ -123,19 +97,6 @@ private suspend fun CallContext.handlePasskeyRegisterOptions() {
 }
 
 private const val CHALLENGE_BYTES = 32
-
-@Serializable
-private data class AssetLinkStatement(
-    val relation: List<String>,
-    val target: AssetLinkTarget,
-) {
-    @Serializable
-    data class AssetLinkTarget(
-        val namespace: String,
-        val package_name: String,
-        val sha256_cert_fingerprints: List<String>,
-    )
-}
 
 @Serializable
 private data class RegistrationOptionsJson(
