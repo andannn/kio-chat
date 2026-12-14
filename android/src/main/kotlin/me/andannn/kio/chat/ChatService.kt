@@ -53,6 +53,7 @@ import io.ktor.client.request.parameter
 import kio.chat.domain.Room
 import kio.chat.domain.RoomJoinRequest
 import kio.chat.domain.AppVersion
+import kio.chat.domain.PasskeyItem
 import kio.chat.domain.UserEvent
 import kio.chat.domain.RoomMembersPage
 import kio.chat.domain.RoomMember
@@ -115,6 +116,12 @@ interface ChatService {
     suspend fun downloadApk(destination: File): ApiResult<Unit>
     suspend fun getAppVersion(): ApiResult<AppVersion>
     suspend fun checkLogin(): ApiResult<Unit>
+    suspend fun getPasskeyRegisterOptions(): ApiResult<String>
+    suspend fun verifyPasskeyRegister(challenge: String, responseJson: String, label: String = ""): ApiResult<Unit>
+    suspend fun getPasskeyLoginOptions(): ApiResult<String>
+    suspend fun verifyPasskeyLogin(challenge: String, responseJson: String): ApiResult<Unit>
+    suspend fun listPasskeys(): ApiResult<List<PasskeyItem>>
+    suspend fun deletePasskey(credentialId: String): ApiResult<Unit>
 }
 
 data class ApiResult<T>(val value: T?, val error: ApiError?)
@@ -432,6 +439,53 @@ class ChatServiceImpl(
 
     override suspend fun checkLogin(): ApiResult<Unit> = tryGetResult {
         httpClient.get("/")
+    }
+
+    override suspend fun getPasskeyRegisterOptions(): ApiResult<String> = tryGetResult {
+        httpClient.post("/auth/passkey/register/options").bodyAsText()
+    }
+
+    override suspend fun verifyPasskeyRegister(
+        challenge: String,
+        responseJson: String,
+        label: String,
+    ): ApiResult<Unit> = tryGetResult {
+        httpClient.submitForm(
+            url = "/auth/passkey/register/verify",
+            formParameters = Parameters.build {
+                append("challenge", challenge)
+                append("responseJson", responseJson)
+                if (label.isNotBlank()) {
+                    append("label", label)
+                }
+            },
+        ) {
+            contentType(ContentType.Application.FormUrlEncoded)
+        }
+    }
+
+    override suspend fun getPasskeyLoginOptions(): ApiResult<String> = tryGetResult {
+        httpClient.post("/auth/passkey/login/options").bodyAsText()
+    }
+
+    override suspend fun verifyPasskeyLogin(challenge: String, responseJson: String): ApiResult<Unit> = tryGetResult {
+        httpClient.submitForm(
+            url = "/auth/passkey/login/verify",
+            formParameters = Parameters.build {
+                append("challenge", challenge)
+                append("responseJson", responseJson)
+            },
+        ) {
+            contentType(ContentType.Application.FormUrlEncoded)
+        }
+    }
+
+    override suspend fun listPasskeys(): ApiResult<List<PasskeyItem>> = tryGetResult {
+        httpClient.get("/auth/passkey/list").body()
+    }
+
+    override suspend fun deletePasskey(credentialId: String): ApiResult<Unit> = tryGetResult {
+        httpClient.delete("/auth/passkey/$credentialId")
     }
 }
 

@@ -30,6 +30,26 @@ data class ChatSessionEntity(
 )
 
 @Serializable
+data class PasskeyCredentialEntity(
+    @SerialName("credential_id")
+    val credentialId: PgText,
+    @SerialName("user_id")
+    val userId: PgInt8,
+    @SerialName("public_key_x")
+    val publicKeyX: PgText,
+    @SerialName("public_key_y")
+    val publicKeyY: PgText,
+    @SerialName("sign_count")
+    val signCount: PgInt8,
+    @SerialName("label")
+    val label: PgText,
+    @SerialName("create_at")
+    val createAt: PgTimestampTz,
+    @SerialName("last_used_at")
+    val lastUsedAt: PgTimestampTz?,
+)
+
+@Serializable
 data class ChatMessageEntity(
     @SerialName("id")
     val id: PgInt8,

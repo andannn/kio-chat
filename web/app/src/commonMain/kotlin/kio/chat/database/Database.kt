@@ -94,6 +94,155 @@ suspend fun PgConnection.getUserByUsername(userName: String): ChatUserEntity? {
     return ret.firstOrNull()
 }
 
+suspend fun PgConnection.getUserById(userId: Long): ChatUserEntity? {
+    val ret: Flow<ChatUserEntity> = query(
+        """
+        SELECT id, username, password_hash, create_at, nickname
+        FROM users
+        WHERE id = $1
+        LIMIT 1
+        """.trimIndent()
+    ) {
+        param(userId, PostgresInt8Serializer)
+    }
+    return ret.firstOrNull()
+}
+
+suspend fun PgConnection.upsertPasskeyCredential(
+    credentialId: String,
+    userId: Long,
+    publicKeyX: String,
+    publicKeyY: String,
+    signCount: Long,
+    label: String = "",
+) {
+    exec(
+        """
+        INSERT INTO passkey_credentials (
+            credential_id,
+            user_id,
+            public_key_x,
+            public_key_y,
+            sign_count,
+            label
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (credential_id) DO UPDATE SET
+            user_id = EXCLUDED.user_id,
+            public_key_x = EXCLUDED.public_key_x,
+            public_key_y = EXCLUDED.public_key_y,
+            sign_count = EXCLUDED.sign_count,
+            label = EXCLUDED.label
+        """.trimIndent()
+    ) {
+        param(credentialId, PostgresTextSerializer)
+        param(userId, PostgresInt8Serializer)
+        param(publicKeyX, PostgresTextSerializer)
+        param(publicKeyY, PostgresTextSerializer)
+        param(signCount, PostgresInt8Serializer)
+        param(label, PostgresTextSerializer)
+    }
+}
+
+suspend fun PgConnection.getPasskeyCredentialById(credentialId: String): PasskeyCredentialEntity? {
+    return query<PasskeyCredentialEntity>(
+        """
+        SELECT credential_id, user_id, public_key_x, public_key_y, sign_count, label, create_at, last_used_at
+        FROM passkey_credentials
+        WHERE credential_id = $1
+        LIMIT 1
+        """.trimIndent()
+    ) {
+        param(credentialId, PostgresTextSerializer)
+    }.firstOrNull()
+}
+
+suspend fun PgConnection.getPasskeyCredentialsByUserId(userId: Long): List<PasskeyCredentialEntity> {
+    return query<PasskeyCredentialEntity>(
+        """
+        SELECT credential_id, user_id, public_key_x, public_key_y, sign_count, label, create_at, last_used_at
+        FROM passkey_credentials
+        WHERE user_id = $1
+        ORDER BY create_at DESC
+        """.trimIndent()
+    ) {
+        param(userId, PostgresInt8Serializer)
+    }.toList()
+}
+
+suspend fun PgConnection.touchPasskeyCredentialUsage(credentialId: String, signCount: Long) {
+    exec(
+        """
+        UPDATE passkey_credentials
+        SET sign_count = $2,
+            last_used_at = NOW()
+        WHERE credential_id = $1
+        """.trimIndent()
+    ) {
+        param(credentialId, PostgresTextSerializer)
+        param(signCount, PostgresInt8Serializer)
+    }
+}
+
+suspend fun PgConnection.deletePasskeyCredential(credentialId: String, userId: Long): Boolean {
+    @Serializable
+    class DeletedRow(@kotlinx.serialization.SerialName("credential_id") val credentialId: PgText)
+
+    val row = query<DeletedRow>(
+        """
+        DELETE FROM passkey_credentials
+        WHERE credential_id = $1 AND user_id = $2
+        RETURNING credential_id
+        """.trimIndent()
+    ) {
+        param(credentialId, PostgresTextSerializer)
+        param(userId, PostgresInt8Serializer)
+    }.firstOrNull()
+    return row != null
+}
+
+suspend fun PgConnection.createPasskeyChallenge(challenge: String, userId: Long?) {
+    exec("DELETE FROM passkey_challenges WHERE expires_at <= NOW()")
+    exec(
+        """
+        INSERT INTO passkey_challenges (challenge, user_id)
+        VALUES ($1, $2)
+        """.trimIndent()
+    ) {
+        param(challenge, PostgresTextSerializer)
+        param(userId, PostgresInt8Serializer.nullable)
+    }
+}
+
+suspend fun PgConnection.consumePasskeyChallenge(challenge: String, expectedUserId: Long? = null): Boolean {
+    @Serializable
+    class ConsumedChallenge(val challenge: PgText)
+
+    val row = if (expectedUserId != null) {
+        query<ConsumedChallenge>(
+            """
+            DELETE FROM passkey_challenges
+            WHERE challenge = $1 AND user_id = $2 AND expires_at > NOW()
+            RETURNING challenge
+            """.trimIndent()
+        ) {
+            param(challenge, PostgresTextSerializer)
+            param(expectedUserId, PostgresInt8Serializer)
+        }.firstOrNull()
+    } else {
+        query<ConsumedChallenge>(
+            """
+            DELETE FROM passkey_challenges
+            WHERE challenge = $1 AND user_id IS NULL AND expires_at > NOW()
+            RETURNING challenge
+            """.trimIndent()
+        ) {
+            param(challenge, PostgresTextSerializer)
+        }.firstOrNull()
+    }
+    return row != null
+}
+
 
 // The database trigger publishes the notification when the transaction commits.
 suspend fun PgConnection.createMessage(

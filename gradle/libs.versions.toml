@@ -5,6 +5,7 @@ android-targetSdk = "37"
 kotlin = "2.4.10"
 kio = "0.0.1"
 hash = "0.5.6"
+cryptography = "0.6.0"
 androidGradlePlugin = "9.1.0"
 kotlinxCoroutines = "1.11.0"
 koin-bom = "4.2.2"
@@ -14,12 +15,14 @@ androidxActivity = "1.13.0"
 ktor = "3.6.1"
 navigation3Ui = "1.2.1"
 androidxCoreSplashscreen = "1.2.0"
+androidxCredentials = "1.5.0"
 webrtcAndroid = "150.7871.01"
 coil = "3.6.3"
 timber = "5.0.1"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version = "1.12.0" }
+kotlinx-serialization-cbor = { module = "org.jetbrains.kotlinx:kotlinx-serialization-cbor", version = "1.12.0" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kio-http = { module = "io.github.kio-labs:kio-http", version.ref = "kio" }
 kio-compression = { module = "io.github.kio-labs:kio-compression", version.ref = "kio" }
@@ -30,6 +33,8 @@ kio-io = { module = "io.github.kio-labs:async-io", version.ref = "kio" }
 kio-poller-select = { module = "io.github.kio-labs:poller-jvm-select", version.ref = "kio" }
 kio-poller-uring = { module = "io.github.kio-labs:poller-linux-uring", version.ref = "kio" }
 hash-sha2 = { group = "org.kotlincrypto.hash", name = "sha2", version.ref = "hash" }
+cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", version.ref = "cryptography" }
+cryptography-provider-optimal = { module = "dev.whyoleg.cryptography:cryptography-provider-optimal", version.ref = "cryptography" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 
 # android dependencies
@@ -53,6 +58,7 @@ retainedmodel = { group = "io.github.andannn", name = "retainedmodel", version.r
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "androidxActivity" }
 androidx-navigation3-ui = { group = "androidx.navigation3", name = "navigation3-ui", version.ref = "navigation3Ui" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "androidxCoreSplashscreen" }
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "androidxCredentials" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }

@@ -12,14 +12,33 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
 
+data class PasskeyCredentialRecord(
+    val credentialId: String,
+    val userId: Long,
+    val publicKeyX: String,
+    val publicKeyY: String,
+    val signCount: Long,
+    val label: String = "",
+    val createdAt: String? = null,
+    val lastUsedAt: String? = null,
+)
+
 interface ChatDBRepository {
     fun CoroutineScope.startWatchingMessageEvent(): Job
     suspend fun findUserByUsername(userName: String): User?
+    suspend fun findUserById(userId: Long): User?
     suspend fun verifyPassword(user: User, password: String): Boolean
     suspend fun createUser(userName: String, password: String, nickname: String = userName): User?
     suspend fun createSession(userId: Long): String
     suspend fun deleteSession(sessionId: String)
     suspend fun getSessionById(sessionId: String): Session?
+    suspend fun savePasskeyCredential(credential: PasskeyCredentialRecord)
+    suspend fun getPasskeyCredential(credentialId: String): PasskeyCredentialRecord?
+    suspend fun getPasskeyCredentialsByUserId(userId: Long): List<PasskeyCredentialRecord>
+    suspend fun touchPasskeyCredentialUsage(credentialId: String, signCount: Long)
+    suspend fun deletePasskeyCredential(credentialId: String, userId: Long): Boolean
+    suspend fun createPasskeyChallenge(challenge: String, userId: Long? = null)
+    suspend fun consumePasskeyChallenge(challenge: String, expectedUserId: Long? = null): Boolean
     suspend fun createRoomJoinRequest(roomId: Long, userId: Long): Pair<Long?, CreateRoomJoinRequestError?>
     suspend fun getRoomJoinRequests(ownerId: Long): List<RoomJoinRequest>
     suspend fun approveRoomJoinRequest(requestId: Long, ownerId: Long): Boolean
@@ -137,6 +156,9 @@ class ChatDBRepositoryImpl(
     override suspend fun createUser(userName: String, password: String, nickname: String): User? =
         pgPool.useConnection { it.createUser(userName, hashPassword(password), nickname) }?.toUser()
 
+    override suspend fun findUserById(userId: Long): User? =
+        pgPool.useConnection { it.getUserById(userId) }?.toUser()
+
     override suspend fun createSession(userId: Long): String {
         val sessionId = Uuid.random().toString()
         pgPool.useConnection { it.createSession(userId, sessionId) }
@@ -149,6 +171,50 @@ class ChatDBRepositoryImpl(
 
     override suspend fun getSessionById(sessionId: String): Session? =
         pgPool.useConnection { it.getUserIdBySessionId(sessionId) }?.let { Session(it) }
+
+    override suspend fun savePasskeyCredential(credential: PasskeyCredentialRecord) {
+        pgPool.useConnection {
+            it.upsertPasskeyCredential(
+                credentialId = credential.credentialId,
+                userId = credential.userId,
+                publicKeyX = credential.publicKeyX,
+                publicKeyY = credential.publicKeyY,
+                signCount = credential.signCount,
+                label = credential.label,
+            )
+        }
+    }
+
+    override suspend fun getPasskeyCredential(credentialId: String): PasskeyCredentialRecord? =
+        pgPool.useConnection { it.getPasskeyCredentialById(credentialId) }?.toRecord()
+
+    override suspend fun getPasskeyCredentialsByUserId(userId: Long): List<PasskeyCredentialRecord> =
+        pgPool.useConnection { it.getPasskeyCredentialsByUserId(userId) }.map { it.toRecord() }
+
+    override suspend fun touchPasskeyCredentialUsage(credentialId: String, signCount: Long) {
+        pgPool.useConnection { it.touchPasskeyCredentialUsage(credentialId, signCount) }
+    }
+
+    override suspend fun deletePasskeyCredential(credentialId: String, userId: Long): Boolean =
+        pgPool.useConnection { it.deletePasskeyCredential(credentialId, userId) }
+
+    override suspend fun createPasskeyChallenge(challenge: String, userId: Long?) {
+        pgPool.useConnection { it.createPasskeyChallenge(challenge, userId) }
+    }
+
+    override suspend fun consumePasskeyChallenge(challenge: String, expectedUserId: Long?): Boolean =
+        pgPool.useConnection { it.consumePasskeyChallenge(challenge, expectedUserId) }
+
+    private fun PasskeyCredentialEntity.toRecord() = PasskeyCredentialRecord(
+        credentialId = credentialId,
+        userId = userId,
+        publicKeyX = publicKeyX,
+        publicKeyY = publicKeyY,
+        signCount = signCount,
+        label = label,
+        createdAt = createAt.toString(),
+        lastUsedAt = lastUsedAt?.toString(),
+    )
 
     override suspend fun createRoomJoinRequest(roomId: Long, userId: Long): Pair<Long?, CreateRoomJoinRequestError?> {
         val (request, error) = pgPool.useConnection { it.createRoomJoinRequest(roomId, userId) }

@@ -173,6 +173,84 @@ body {
     outline-offset: 3px;
 }
 
+.login-passkey-btn {
+    width: 100%;
+    padding: 12px 18px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: 500;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background 150ms ease, border-color 150ms ease;
+}
+
+.login-passkey-btn:hover {
+    background: var(--hover-bg);
+    border-color: var(--primary-color);
+}
+
+.passkey-status:empty {
+    display: none;
+}
+
+.passkey-status {
+    margin: 12px 0 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.passkey-list {
+    margin: 16px 0;
+    max-height: 240px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.passkey-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+}
+
+.passkey-item-info {
+    min-width: 0;
+}
+
+.passkey-item-label {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.passkey-item-id {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.passkey-delete-btn {
+    border: 0;
+    background: transparent;
+    color: var(--danger-color);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+}
+
+.passkey-delete-btn:hover {
+    background: var(--hover-bg);
+}
+
 #login-result:empty,
 .register-result:empty {
     display: none;

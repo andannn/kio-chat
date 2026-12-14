@@ -335,3 +335,11 @@ data class RtcIceCandidate(
     val sdpMLineIndex: Int? = null,
     val usernameFragment: String? = null,
 )
+
+@Serializable
+data class PasskeyItem(
+    val credentialId: String,
+    val label: String,
+    val createdAt: String? = null,
+    val lastUsedAt: String? = null,
+)

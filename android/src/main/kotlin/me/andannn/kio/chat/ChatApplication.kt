@@ -33,6 +33,7 @@ class ChatApplication :
                 module {
                     single { createHttpClient() }
                     singleOf(::ChatServiceImpl).bind(ChatService::class)
+                    singleOf(::PasskeyManager)
                     singleOf(::UserRepositoryImpl).bind(UserRepository::class)
                     singleOf(::VoiceCallRepositoryImpl).bind(VoiceCallRepository::class)
                     singleOf(::UserEventSource)

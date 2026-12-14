@@ -105,7 +105,9 @@ private suspend fun CallContext.handleLogin() {
 
 context(repo: Repository)
 private suspend fun CallContext.handleLogout() {
-    requestCookies()["session"]?.let { repo.deleteSession(it) }
+    requestCookies()["session"]?.let { sessionId ->
+        repo.deleteSession(sessionId)
+    }
     respond(HttpStatusCode.OK, configHeaders = {
         appendCookie(sessionCookie("").copy(maxAge = 0))
         append("HX-Redirect", "/login")
