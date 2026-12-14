@@ -108,28 +108,31 @@ suspend fun PgConnection.getUserById(userId: Long): ChatUserEntity? {
     return ret.firstOrNull()
 }
 
-suspend fun PgConnection.upsertRestoreCredential(
+suspend fun PgConnection.upsertPasskeyCredential(
     credentialId: String,
     userId: Long,
     publicKeyX: String,
     publicKeyY: String,
     signCount: Long,
+    label: String = "",
 ) {
     exec(
         """
-        INSERT INTO restore_credentials (
+        INSERT INTO passkey_credentials (
             credential_id,
             user_id,
             public_key_x,
             public_key_y,
-            sign_count
+            sign_count,
+            label
         )
-        VALUES ($1, $2, $3, $4, $5)
+        VALUES ($1, $2, $3, $4, $5, $6)
         ON CONFLICT (credential_id) DO UPDATE SET
             user_id = EXCLUDED.user_id,
             public_key_x = EXCLUDED.public_key_x,
             public_key_y = EXCLUDED.public_key_y,
-            sign_count = EXCLUDED.sign_count
+            sign_count = EXCLUDED.sign_count,
+            label = EXCLUDED.label
         """.trimIndent()
     ) {
         param(credentialId, PostgresTextSerializer)
@@ -137,14 +140,15 @@ suspend fun PgConnection.upsertRestoreCredential(
         param(publicKeyX, PostgresTextSerializer)
         param(publicKeyY, PostgresTextSerializer)
         param(signCount, PostgresInt8Serializer)
+        param(label, PostgresTextSerializer)
     }
 }
 
-suspend fun PgConnection.getRestoreCredentialById(credentialId: String): RestoreCredentialEntity? {
-    return query<RestoreCredentialEntity>(
+suspend fun PgConnection.getPasskeyCredentialById(credentialId: String): PasskeyCredentialEntity? {
+    return query<PasskeyCredentialEntity>(
         """
-        SELECT credential_id, user_id, public_key_x, public_key_y, sign_count, create_at
-        FROM restore_credentials
+        SELECT credential_id, user_id, public_key_x, public_key_y, sign_count, label, create_at, last_used_at
+        FROM passkey_credentials
         WHERE credential_id = $1
         LIMIT 1
         """.trimIndent()
@@ -153,11 +157,25 @@ suspend fun PgConnection.getRestoreCredentialById(credentialId: String): Restore
     }.firstOrNull()
 }
 
-suspend fun PgConnection.updateRestoreCredentialSignCount(credentialId: String, signCount: Long) {
+suspend fun PgConnection.getPasskeyCredentialsByUserId(userId: Long): List<PasskeyCredentialEntity> {
+    return query<PasskeyCredentialEntity>(
+        """
+        SELECT credential_id, user_id, public_key_x, public_key_y, sign_count, label, create_at, last_used_at
+        FROM passkey_credentials
+        WHERE user_id = $1
+        ORDER BY create_at DESC
+        """.trimIndent()
+    ) {
+        param(userId, PostgresInt8Serializer)
+    }.toList()
+}
+
+suspend fun PgConnection.touchPasskeyCredentialUsage(credentialId: String, signCount: Long) {
     exec(
         """
-        UPDATE restore_credentials
-        SET sign_count = $2
+        UPDATE passkey_credentials
+        SET sign_count = $2,
+            last_used_at = NOW()
         WHERE credential_id = $1
         """.trimIndent()
     ) {
@@ -166,17 +184,28 @@ suspend fun PgConnection.updateRestoreCredentialSignCount(credentialId: String, 
     }
 }
 
-suspend fun PgConnection.deleteRestoreCredentialsByUserId(userId: Long) {
-    exec("DELETE FROM restore_credentials WHERE user_id = $1") {
+suspend fun PgConnection.deletePasskeyCredential(credentialId: String, userId: Long): Boolean {
+    @Serializable
+    class DeletedRow(@kotlinx.serialization.SerialName("credential_id") val credentialId: PgText)
+
+    val row = query<DeletedRow>(
+        """
+        DELETE FROM passkey_credentials
+        WHERE credential_id = $1 AND user_id = $2
+        RETURNING credential_id
+        """.trimIndent()
+    ) {
+        param(credentialId, PostgresTextSerializer)
         param(userId, PostgresInt8Serializer)
-    }
+    }.firstOrNull()
+    return row != null
 }
 
-suspend fun PgConnection.createRestoreChallenge(challenge: String, userId: Long?) {
-    exec("DELETE FROM restore_challenges WHERE expires_at <= NOW()")
+suspend fun PgConnection.createPasskeyChallenge(challenge: String, userId: Long?) {
+    exec("DELETE FROM passkey_challenges WHERE expires_at <= NOW()")
     exec(
         """
-        INSERT INTO restore_challenges (challenge, user_id)
+        INSERT INTO passkey_challenges (challenge, user_id)
         VALUES ($1, $2)
         """.trimIndent()
     ) {
@@ -185,14 +214,14 @@ suspend fun PgConnection.createRestoreChallenge(challenge: String, userId: Long?
     }
 }
 
-suspend fun PgConnection.consumeRestoreChallenge(challenge: String, expectedUserId: Long? = null): Boolean {
+suspend fun PgConnection.consumePasskeyChallenge(challenge: String, expectedUserId: Long? = null): Boolean {
     @Serializable
     class ConsumedChallenge(val challenge: PgText)
 
     val row = if (expectedUserId != null) {
         query<ConsumedChallenge>(
             """
-            DELETE FROM restore_challenges
+            DELETE FROM passkey_challenges
             WHERE challenge = $1 AND user_id = $2 AND expires_at > NOW()
             RETURNING challenge
             """.trimIndent()
@@ -203,7 +232,7 @@ suspend fun PgConnection.consumeRestoreChallenge(challenge: String, expectedUser
     } else {
         query<ConsumedChallenge>(
             """
-            DELETE FROM restore_challenges
+            DELETE FROM passkey_challenges
             WHERE challenge = $1 AND user_id IS NULL AND expires_at > NOW()
             RETURNING challenge
             """.trimIndent()

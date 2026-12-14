@@ -33,8 +33,8 @@ suspend fun kio.postgres.conn.PgConnection.dropAllTables() {
     exec("DROP FUNCTION IF EXISTS create_user_room() CASCADE")
     exec("DROP TABLE IF EXISTS rooms CASCADE")
     exec("DROP FUNCTION IF EXISTS notify_room()")
-    exec("drop table if exists restore_challenges cascade")
-    exec("drop table if exists restore_credentials cascade")
+    exec("drop table if exists passkey_challenges cascade")
+    exec("drop table if exists passkey_credentials cascade")
     exec("drop table if exists sessions cascade")
     exec("drop table if exists users cascade")
 }
@@ -343,25 +343,27 @@ ALTER TABLE messages
 
 private val migration14 = Migration(
     version = 14,
-    name = "add restore credentials",
+    name = "add passkey credentials",
     sql = """
-CREATE TABLE restore_credentials (
+CREATE TABLE passkey_credentials (
     credential_id TEXT PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     public_key_x TEXT NOT NULL,
     public_key_y TEXT NOT NULL,
     sign_count BIGINT NOT NULL DEFAULT 0,
-    create_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    label TEXT NOT NULL DEFAULT '',
+    create_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_used_at TIMESTAMPTZ
 );
 
-CREATE INDEX restore_credentials_user_id_idx ON restore_credentials(user_id);
+CREATE INDEX passkey_credentials_user_id_idx ON passkey_credentials(user_id);
 
-CREATE TABLE restore_challenges (
+CREATE TABLE passkey_challenges (
     challenge TEXT PRIMARY KEY,
     user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
     expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '5 minutes')
 );
 
-CREATE INDEX restore_challenges_expires_at_idx ON restore_challenges(expires_at);
+CREATE INDEX passkey_challenges_expires_at_idx ON passkey_challenges(expires_at);
         """.trimIndent()
 )

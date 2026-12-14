@@ -106,9 +106,6 @@ private suspend fun CallContext.handleLogin() {
 context(repo: Repository)
 private suspend fun CallContext.handleLogout() {
     requestCookies()["session"]?.let { sessionId ->
-        repo.getSessionById(sessionId)?.let { session ->
-            repo.deleteRestoreCredentialsByUserId(session.userId)
-        }
         repo.deleteSession(sessionId)
     }
     respond(HttpStatusCode.OK, configHeaders = {

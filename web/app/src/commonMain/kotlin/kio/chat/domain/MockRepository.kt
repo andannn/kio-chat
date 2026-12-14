@@ -11,8 +11,8 @@ import kotlin.uuid.Uuid
 class MockRepositoryImpl : Repository, WsSessionRepository by InMemoryWsSessionRepository() {
     private val users = mutableMapOf<String, User>()
     private val sessions = mutableMapOf<String, Session>()
-    private val restoreCredentials = mutableMapOf<String, RestoreCredentialRecord>()
-    private val restoreChallenges = mutableMapOf<String, Long?>()
+    private val passkeyCredentials = mutableMapOf<String, PasskeyCredentialRecord>()
+    private val passkeyChallenges = mutableMapOf<String, Long?>()
     private var nextUserId = 1L
 
     private val rooms = mutableListOf(Room(1, "demo的房间"))
@@ -68,31 +68,38 @@ class MockRepositoryImpl : Repository, WsSessionRepository by InMemoryWsSessionR
         return  sessions[sessionId]
     }
 
-    override suspend fun saveRestoreCredential(credential: RestoreCredentialRecord) {
-        restoreCredentials[credential.credentialId] = credential
+    override suspend fun savePasskeyCredential(credential: PasskeyCredentialRecord) {
+        passkeyCredentials[credential.credentialId] = credential
     }
 
-    override suspend fun getRestoreCredential(credentialId: String): RestoreCredentialRecord? {
-        return restoreCredentials[credentialId]
+    override suspend fun getPasskeyCredential(credentialId: String): PasskeyCredentialRecord? {
+        return passkeyCredentials[credentialId]
     }
 
-    override suspend fun updateRestoreCredentialSignCount(credentialId: String, signCount: Long) {
-        restoreCredentials[credentialId]?.let {
-            restoreCredentials[credentialId] = it.copy(signCount = signCount)
+    override suspend fun getPasskeyCredentialsByUserId(userId: Long): List<PasskeyCredentialRecord> {
+        return passkeyCredentials.values.filter { it.userId == userId }
+    }
+
+    override suspend fun touchPasskeyCredentialUsage(credentialId: String, signCount: Long) {
+        passkeyCredentials[credentialId]?.let {
+            passkeyCredentials[credentialId] = it.copy(signCount = signCount)
         }
     }
 
-    override suspend fun deleteRestoreCredentialsByUserId(userId: Long) {
-        restoreCredentials.entries.removeAll { it.value.userId == userId }
+    override suspend fun deletePasskeyCredential(credentialId: String, userId: Long): Boolean {
+        val existing = passkeyCredentials[credentialId] ?: return false
+        if (existing.userId != userId) return false
+        passkeyCredentials.remove(credentialId)
+        return true
     }
 
-    override suspend fun createRestoreChallenge(challenge: String, userId: Long?) {
-        restoreChallenges[challenge] = userId
+    override suspend fun createPasskeyChallenge(challenge: String, userId: Long?) {
+        passkeyChallenges[challenge] = userId
     }
 
-    override suspend fun consumeRestoreChallenge(challenge: String, expectedUserId: Long?): Boolean {
-        if (!restoreChallenges.containsKey(challenge)) return false
-        val storedUserId = restoreChallenges.remove(challenge)
+    override suspend fun consumePasskeyChallenge(challenge: String, expectedUserId: Long?): Boolean {
+        if (!passkeyChallenges.containsKey(challenge)) return false
+        val storedUserId = passkeyChallenges.remove(challenge)
         return storedUserId == expectedUserId
     }
 

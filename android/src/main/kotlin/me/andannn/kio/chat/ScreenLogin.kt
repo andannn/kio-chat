@@ -1,5 +1,6 @@
 package me.andannn.kio.chat
 
+import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
@@ -43,15 +45,15 @@ fun EntryProviderScope<NavKey>.loginEntry(navigator: RootNavigator) {
 private fun retainAppState(
     navigator: RootNavigator,
     repository: ChatService = getKoin().get(),
-    restoreCredentialManager: RestoreCredentialManager = getKoin().get<RestoreCredentialManager>(),
+    passkeyManager: PasskeyManager = getKoin().get<PasskeyManager>(),
     snackBarController: SnackBarController = LocalSnackBarController.current
 ) = retainPresenter(
     navigator,
     repository,
-    restoreCredentialManager,
+    passkeyManager,
     snackBarController
 ) {
-    LoginLayoutPresenter(navigator, repository, restoreCredentialManager, snackBarController)
+    LoginLayoutPresenter(navigator, repository, passkeyManager, snackBarController)
 }
 
 sealed interface LoginUiEvent {
@@ -59,6 +61,7 @@ sealed interface LoginUiEvent {
     data class OnUserPasswordChanged(val value: String) : LoginUiEvent
     data object OnRegisterClick : LoginUiEvent
     data object OnLoginClick : LoginUiEvent
+    data class OnPasskeyLoginClick(val activityContext: Context) : LoginUiEvent
 }
 
 @Stable
@@ -71,7 +74,7 @@ private data class LoginLayoutState(
 private class LoginLayoutPresenter(
     val navigator: RootNavigator,
     val service: ChatService,
-    val restoreCredentialManager: RestoreCredentialManager,
+    val passkeyManager: PasskeyManager,
     val snackBarController: SnackBarController
 ) :
     RetainedPresenter<LoginLayoutState>() {
@@ -100,8 +103,26 @@ private class LoginLayoutPresenter(
                                 return@launch
                             }
 
-                            restoreCredentialManager.createRestoreKey()
                             navigator.clearTopAndGoToMain()
+                        }
+                    }
+
+                    is LoginUiEvent.OnPasskeyLoginClick -> {
+                        retainedScope.launch {
+                            when (val result = passkeyManager.signInWithPasskey(event.activityContext)) {
+                                PasskeyResult.Success -> navigator.clearTopAndGoToMain()
+                                PasskeyResult.Cancelled -> Unit
+                                PasskeyResult.NoCredential -> {
+                                    snackBarController.showSnackBar("未找到可用的通行密钥")
+                                }
+                                is PasskeyResult.Failed -> {
+                                    if (result.error != null) {
+                                        handleError(error = result.error)
+                                    } else {
+                                        snackBarController.showSnackBar(result.message ?: "通行密钥登录失败")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -117,6 +138,7 @@ private fun Login(
     presenter: Presenter<LoginLayoutState> = retainAppState(navigator),
 ) {
     val state = presenter.present()
+    val context = LocalContext.current
     LoginContent(
         username = state.username,
         password = state.password,
@@ -131,6 +153,9 @@ private fun Login(
         onLogin = {
             state.eventSink.invoke(LoginUiEvent.OnLoginClick)
         },
+        onPasskeyLogin = {
+            state.eventSink.invoke(LoginUiEvent.OnPasskeyLoginClick(context))
+        },
         onRegister = { state.eventSink(LoginUiEvent.OnRegisterClick) },
     )
 }
@@ -144,6 +169,7 @@ private fun LoginContent(
     onUserNameChanged: (String) -> Unit = {},
     onPasswordChanged: (String) -> Unit = {},
     onLogin: () -> Unit = {},
+    onPasskeyLogin: () -> Unit = {},
     onRegister: () -> Unit = {},
 ) {
     Scaffold(
@@ -208,6 +234,9 @@ private fun LoginContent(
                         )
                         Button(onClick = onLogin, modifier = Modifier.fillMaxWidth()) {
                             Text("登录")
+                        }
+                        OutlinedButton(onClick = onPasskeyLogin, modifier = Modifier.fillMaxWidth()) {
+                            Text("使用通行密钥登录")
                         }
                     }
                 }

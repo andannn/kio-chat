@@ -1,10 +1,13 @@
 package me.andannn.kio.chat
 
+import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GroupAdd
@@ -12,11 +15,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import kio.chat.domain.PasskeyItem
 import kio.chat.domain.Room
 import kio.chat.domain.RoomJoinRequest
 import me.andannn.kio.chat.widget.JoinRoomDialog
@@ -45,10 +50,10 @@ private fun retainHomeState(
     navigator: MainNavigator,
     service: ChatService = getKoin().get(),
     repository: UserRepository = getKoin().get(),
-    restoreCredentialManager: RestoreCredentialManager = getKoin().get<RestoreCredentialManager>(),
+    passkeyManager: PasskeyManager = getKoin().get<PasskeyManager>(),
     snackBarController: SnackBarController = LocalSnackBarController.current,
-) = retainPresenter(rootNavigator, navigator, repository, service, restoreCredentialManager, snackBarController) {
-    HomeLayoutPresenter(rootNavigator, navigator, repository, service, restoreCredentialManager, snackBarController)
+) = retainPresenter(rootNavigator, navigator, repository, service, passkeyManager, snackBarController) {
+    HomeLayoutPresenter(rootNavigator, navigator, repository, service, passkeyManager, snackBarController)
 }
 
 sealed interface HomeUiEvent {
@@ -56,11 +61,16 @@ sealed interface HomeUiEvent {
     data class OnSubmitJoinRequest(val roomId: Long) : HomeUiEvent
     data object OnJoinRequestsClick : HomeUiEvent
     data object OnLogoutClick : HomeUiEvent
+    data object OnLoadPasskeys : HomeUiEvent
+    data class OnAddPasskey(val activityContext: Context) : HomeUiEvent
+    data class OnDeletePasskey(val activityContext: Context, val credentialId: String) : HomeUiEvent
 }
 
 private data class HomeLayoutState(
     val rooms: List<Room>,
     val requests: List<RoomJoinRequest>,
+    val passkeys: List<PasskeyItem>,
+    val passkeysLoading: Boolean,
     val eventSink: (HomeUiEvent) -> Unit,
 )
 
@@ -69,11 +79,13 @@ private class HomeLayoutPresenter(
     val navigator: MainNavigator,
     val repository: UserRepository,
     val service: ChatService,
-    val restoreCredentialManager: RestoreCredentialManager,
+    val passkeyManager: PasskeyManager,
     val snackBarController: SnackBarController,
 ) : RetainedPresenter<HomeLayoutState>() {
     private val rooms = repository.observeRooms(::handleApiError).stateInRetainedModel(emptyList())
     private val requests = repository.observeRoomJoinRequest(::handleApiError).stateInRetainedModel(emptyList())
+    private var passkeys by mutableStateOf<List<PasskeyItem>>(emptyList())
+    private var passkeysLoading by mutableStateOf(false)
     private var submitting = false
     private var creating = false
 
@@ -119,8 +131,58 @@ private class HomeLayoutPresenter(
                 return@launch
             }
 
-            restoreCredentialManager.clearRestoreKey()
             rootNavigator.clearTopAndGoToLogin()
+        }
+    }
+
+    context(rootNavigator: RootNavigator, snackBar: SnackBarController)
+    private fun loadPasskeys() {
+        retainedScope.launch {
+            passkeysLoading = true
+            try {
+                val (list, error) = service.listPasskeys()
+                if (error != null) {
+                    handleError(error)
+                } else {
+                    passkeys = list.orEmpty()
+                }
+            } finally {
+                passkeysLoading = false
+            }
+        }
+    }
+
+    context(rootNavigator: RootNavigator, snackBar: SnackBarController)
+    private fun addPasskey(activityContext: Context) {
+        retainedScope.launch {
+            when (val result = passkeyManager.createPasskey(activityContext)) {
+                PasskeyResult.Success -> {
+                    snackBar.showSnackBar("通行密钥绑定成功")
+                    loadPasskeys()
+                }
+                PasskeyResult.Cancelled, PasskeyResult.NoCredential -> Unit
+                is PasskeyResult.Failed -> {
+                    if (result.error != null) {
+                        handleError(result.error)
+                    } else {
+                        snackBar.showSnackBar(result.message ?: "通行密钥绑定失败")
+                    }
+                }
+            }
+        }
+    }
+
+    context(rootNavigator: RootNavigator, snackBar: SnackBarController)
+    private fun deletePasskey(activityContext: Context, credentialId: String) {
+        retainedScope.launch {
+            val (_, error) = service.deletePasskey(credentialId)
+            if (error != null) {
+                handleError(error)
+            } else {
+                passkeyManager.removeLocalPasskey(activityContext, credentialId)
+                passkeys = passkeys.filterNot { it.credentialId == credentialId }
+                snackBar.showSnackBar("通行密钥已删除")
+            }
         }
     }
 
@@ -132,12 +194,17 @@ private class HomeLayoutPresenter(
             return HomeLayoutState(
                 rooms = roomsState,
                 requests = requestsState,
+                passkeys = passkeys,
+                passkeysLoading = passkeysLoading,
             ) { event ->
                 when (event) {
                     is HomeUiEvent.OnCreateRoom -> createRoom(event.name)
                     is HomeUiEvent.OnSubmitJoinRequest -> submitJoinRequest(event.roomId)
                     HomeUiEvent.OnJoinRequestsClick -> navigator.navigateTo(MainScreen.RoomJoinRequests)
                     HomeUiEvent.OnLogoutClick -> logout()
+                    HomeUiEvent.OnLoadPasskeys -> loadPasskeys()
+                    is HomeUiEvent.OnAddPasskey -> addPasskey(event.activityContext)
+                    is HomeUiEvent.OnDeletePasskey -> deletePasskey(event.activityContext, event.credentialId)
                 }
             }
         }
@@ -158,14 +225,20 @@ private fun Home(
     presenter: Presenter<HomeLayoutState> = retainHomeState(rootNavigator, navigator),
 ) {
     val state = presenter.present()
+    val context = LocalContext.current
     var showJoinRoom by remember { mutableStateOf(false) }
     var showCreateRoom by remember { mutableStateOf(false) }
+    var showPasskeys by remember { mutableStateOf(false) }
     HomeContent(
         rooms = state.rooms,
         pendingCount = state.requests.size,
         modifier = modifier,
         snackbarHostState = rememberAndSetupSnackBarHostState(),
         onLogout = { state.eventSink(HomeUiEvent.OnLogoutClick) },
+        onShowPasskeys = {
+            showPasskeys = true
+            state.eventSink(HomeUiEvent.OnLoadPasskeys)
+        },
         onShowRequests = { state.eventSink(HomeUiEvent.OnJoinRequestsClick) },
         onShowJoinRoom = { showJoinRoom = true },
         onShowCreateRoom = { showCreateRoom = true },
@@ -173,6 +246,15 @@ private fun Home(
             RoomListItem(navigator = navigator, room = room)
         }
     )
+    if (showPasskeys) {
+        PasskeyManagementDialog(
+            passkeys = state.passkeys,
+            loading = state.passkeysLoading,
+            onAddPasskey = { state.eventSink(HomeUiEvent.OnAddPasskey(context)) },
+            onDeletePasskey = { state.eventSink(HomeUiEvent.OnDeletePasskey(context, it)) },
+            onDismiss = { showPasskeys = false },
+        )
+    }
     if (showCreateRoom) {
         CreateRoomDialog(
             onDismiss = { showCreateRoom = false },
@@ -200,6 +282,7 @@ private fun HomeContent(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onLogout: () -> Unit = {},
+    onShowPasskeys: () -> Unit = {},
     pendingCount: Int = 0,
     onShowRequests: () -> Unit = {},
     onShowJoinRoom: () -> Unit = {},
@@ -231,6 +314,12 @@ private fun HomeContent(
                                 contentDescription = if (pendingCount > 0) "入群申请，$pendingCount 条待处理" else "入群申请",
                             )
                         }
+                    }
+                    IconButton(onClick = onShowPasskeys) {
+                        Icon(
+                            Icons.Default.Key,
+                            contentDescription = "通行密钥管理",
+                        )
                     }
                     TextButton(onClick = onLogout) { Text("退出登录") }
                 },
@@ -298,6 +387,83 @@ private fun HomeContent(
             }
         }
     }
+}
+
+@Composable
+private fun PasskeyManagementDialog(
+    passkeys: List<PasskeyItem>,
+    loading: Boolean,
+    onAddPasskey: () -> Unit,
+    onDeletePasskey: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("通行密钥管理") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (loading && passkeys.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                } else if (passkeys.isEmpty()) {
+                    Text(
+                        "尚未绑定通行密钥，绑定后可使用指纹或锁屏密码快捷登录。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(passkeys, key = { it.credentialId }) { item ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.label.ifBlank { "通行密钥" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Text(
+                                        text = item.credentialId.take(16) + "...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(onClick = { onDeletePasskey(item.credentialId) }) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "删除通行密钥",
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onAddPasskey) {
+                Text("绑定通行密钥")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭")
+            }
+        },
+    )
 }
 
 @Preview

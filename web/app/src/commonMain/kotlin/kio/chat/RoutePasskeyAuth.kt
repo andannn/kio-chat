@@ -3,10 +3,11 @@ package kio.chat
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import kio.chat.domain.PasskeyCredentialRecord
+import kio.chat.domain.PasskeyItem
 import kio.chat.domain.Repository
-import kio.chat.domain.RestoreCredentialRecord
+import kio.chat.domain.WebAuthnAuthenticationResponse
 import kio.chat.util.Config
-import kio.chat.util.WebAuthnAuthenticationResponse
 import kio.chat.util.encodeBase64Url
 import kio.chat.util.verifyAuthenticationResponse
 import kio.chat.util.verifyRegistrationResponse
@@ -14,6 +15,7 @@ import kio.chat.util.webAuthnJson
 import kio.http.CallContext
 import kio.http.Route
 import kio.http.appendCookie
+import kio.http.delete
 import kio.http.get
 import kio.http.post
 import kio.http.receiveFormParameters
@@ -25,19 +27,23 @@ import kotlinx.serialization.json.Json
 import kotlin.random.Random
 
 context(_: Repository)
-fun Route.restoreAuthPublicRoutes() {
+fun Route.passkeyAuthPublicRoutes() {
     get("/.well-known/assetlinks.json") { call -> call.handleAssetLinks() }
-    route("auth/restore/login") {
-        post("options") { call -> call.handleRestoreLoginOptions() }
-        post("verify") { call -> call.handleRestoreLoginVerify() }
+    route("auth/passkey/login") {
+        post("options") { call -> call.handlePasskeyLoginOptions() }
+        post("verify") { call -> call.handlePasskeyLoginVerify() }
     }
 }
 
 context(_: Repository)
-fun Route.restoreAuthProtectedRoutes() {
-    route("auth/restore/register") {
-        post("options") { call -> call.handleRestoreRegisterOptions() }
-        post("verify") { call -> call.handleRestoreRegisterVerify() }
+fun Route.passkeyAuthProtectedRoutes() {
+    route("auth/passkey") {
+        route("register") {
+            post("options") { call -> call.handlePasskeyRegisterOptions() }
+            post("verify") { call -> call.handlePasskeyRegisterVerify() }
+        }
+        get("list") { call -> call.handlePasskeyList() }
+        delete("{credentialId}") { call -> call.handlePasskeyDelete() }
     }
 }
 
@@ -63,9 +69,9 @@ private suspend fun CallContext.handleAssetLinks() {
 }
 
 context(repo: Repository)
-private suspend fun CallContext.handleRestoreLoginOptions() {
+private suspend fun CallContext.handlePasskeyLoginOptions() {
     val challenge = encodeBase64Url(Random.nextBytes(CHALLENGE_BYTES))
-    repo.createRestoreChallenge(challenge, userId = null)
+    repo.createPasskeyChallenge(challenge, userId = null)
     val options = AuthenticationOptionsJson(
         challenge = challenge,
         rpId = Config.WEBAUTHN_RP_ID,
@@ -78,7 +84,7 @@ private suspend fun CallContext.handleRestoreLoginOptions() {
 }
 
 context(repo: Repository)
-private suspend fun CallContext.handleRestoreRegisterOptions() {
+private suspend fun CallContext.handlePasskeyRegisterOptions() {
     val session = requireSession()
     val user = repo.findUserById(session.userId)
     if (user == null) {
@@ -87,7 +93,13 @@ private suspend fun CallContext.handleRestoreRegisterOptions() {
     }
 
     val challenge = encodeBase64Url(Random.nextBytes(CHALLENGE_BYTES))
-    repo.createRestoreChallenge(challenge, userId = user.id)
+    repo.createPasskeyChallenge(challenge, userId = user.id)
+    val existingCredentials = repo.getPasskeyCredentialsByUserId(user.id).map {
+        RegistrationOptionsJson.ExcludeCredential(
+            type = "public-key",
+            id = it.credentialId,
+        )
+    }
     val options = RegistrationOptionsJson(
         challenge = challenge,
         rp = RegistrationOptionsJson.RpEntity(id = Config.WEBAUTHN_RP_ID, name = Config.WEBAUTHN_RP_NAME),
@@ -97,6 +109,7 @@ private suspend fun CallContext.handleRestoreRegisterOptions() {
             displayName = user.nickname,
         ),
         pubKeyCredParams = listOf(RegistrationOptionsJson.PubKeyCredParam(type = "public-key", alg = -7)), // ES256
+        excludeCredentials = existingCredentials,
     )
     respondText(
         Json.encodeToString(options),
@@ -129,11 +142,19 @@ private data class RegistrationOptionsJson(
     val timeout: Long = 60000,
     val attestation: String = "none",
     val authenticatorSelection: AuthenticatorSelection = AuthenticatorSelection(),
+    val excludeCredentials: List<ExcludeCredential> = emptyList(),
 ) {
     @Serializable
     data class AuthenticatorSelection(
         val residentKey: String = "required",
+        val requireResidentKey: Boolean = true,
         val userVerification: String = "preferred",
+    )
+
+    @Serializable
+    data class ExcludeCredential(
+        val type: String,
+        val id: String,
     )
 
     @Serializable
@@ -154,9 +175,15 @@ private data class AuthenticationOptionsJson(
     val userVerification: String = "preferred",
 )
 
-private fun allowedAndroidOrigins(): Set<String> {
+private fun PasskeyCredentialRecord.toPasskeyItem(): PasskeyItem = PasskeyItem(
+    credentialId = credentialId,
+    label = label,
+    createdAt = createdAt,
+    lastUsedAt = lastUsedAt,
+)
+
+private fun allowedOrigins(): Set<String> {
     val fingerprints = Config.ANDROID_SHA256_CERT_FINGERPRINTS
-    if (fingerprints.isEmpty()) return emptySet()
     return buildSet {
         add("https://${Config.WEBAUTHN_RP_ID}")
         for (fp in fingerprints) {
@@ -170,17 +197,18 @@ private fun allowedAndroidOrigins(): Set<String> {
 }
 
 context(repo: Repository)
-private suspend fun CallContext.handleRestoreRegisterVerify() {
+private suspend fun CallContext.handlePasskeyRegisterVerify() {
     val session = requireSession()
     val params = receiveFormParameters()
     val challenge = params["challenge"]
     val responseJson = params["responseJson"]
+    val label = params["label"]?.trim().orEmpty().take(64)
     if (challenge.isNullOrBlank() || responseJson.isNullOrBlank()) {
         respondText("Invalid request body", status = HttpStatusCode.BadRequest)
         return
     }
 
-    if (!repo.consumeRestoreChallenge(challenge, expectedUserId = session.userId)) {
+    if (!repo.consumePasskeyChallenge(challenge, expectedUserId = session.userId)) {
         respondText("Invalid or expired challenge", status = HttpStatusCode.BadRequest)
         return
     }
@@ -190,27 +218,28 @@ private suspend fun CallContext.handleRestoreRegisterVerify() {
             registrationResponseJson = responseJson,
             expectedChallenge = challenge,
             expectedRpId = Config.WEBAUTHN_RP_ID,
-            allowedOrigins = allowedAndroidOrigins(),
+            allowedOrigins = allowedOrigins(),
         )
     }.getOrElse { e ->
         respondText("Registration verification failed: ${e.message}", status = HttpStatusCode.BadRequest)
         return
     }
 
-    repo.saveRestoreCredential(
-        RestoreCredentialRecord(
+    repo.savePasskeyCredential(
+        PasskeyCredentialRecord(
             credentialId = verified.credentialId,
             userId = session.userId,
             publicKeyX = verified.publicKeyXHex,
             publicKeyY = verified.publicKeyYHex,
             signCount = verified.signCount,
+            label = label,
         )
     )
     respond(HttpStatusCode.OK)
 }
 
 context(repo: Repository)
-private suspend fun CallContext.handleRestoreLoginVerify() {
+private suspend fun CallContext.handlePasskeyLoginVerify() {
     val params = receiveFormParameters()
     val challenge = params["challenge"]
     val responseJson = params["responseJson"]
@@ -219,7 +248,7 @@ private suspend fun CallContext.handleRestoreLoginVerify() {
         return
     }
 
-    if (!repo.consumeRestoreChallenge(challenge)) {
+    if (!repo.consumePasskeyChallenge(challenge)) {
         respondText("Invalid or expired challenge", status = HttpStatusCode.Unauthorized)
         return
     }
@@ -232,7 +261,7 @@ private suspend fun CallContext.handleRestoreLoginVerify() {
         return
     }
 
-    val stored = repo.getRestoreCredential(authResponse.id)
+    val stored = repo.getPasskeyCredential(authResponse.id)
     if (stored == null) {
         respondText("Unknown credential", status = HttpStatusCode.Unauthorized)
         return
@@ -246,16 +275,15 @@ private suspend fun CallContext.handleRestoreLoginVerify() {
             publicKeyXHex = stored.publicKeyX,
             publicKeyYHex = stored.publicKeyY,
             previousSignCount = stored.signCount,
-            allowedOrigins = allowedAndroidOrigins(),
+            allowedOrigins = allowedOrigins(),
         )
     }.getOrElse { e ->
         respondText("Authentication verification failed: ${e.message}", status = HttpStatusCode.Unauthorized)
         return
     }
 
-    if (newSignCount > stored.signCount) {
-        repo.updateRestoreCredentialSignCount(stored.credentialId, newSignCount)
-    }
+    val updatedSignCount = maxOf(stored.signCount, newSignCount)
+    repo.touchPasskeyCredentialUsage(stored.credentialId, updatedSignCount)
 
     val sessionId = repo.createSession(stored.userId)
     respond(
@@ -264,4 +292,31 @@ private suspend fun CallContext.handleRestoreLoginVerify() {
             appendCookie(sessionCookie(sessionId))
         },
     )
+}
+
+context(repo: Repository)
+private suspend fun CallContext.handlePasskeyList() {
+    val session = requireSession()
+    val items = repo.getPasskeyCredentialsByUserId(session.userId).map { it.toPasskeyItem() }
+    respondText(
+        Json.encodeToString(items),
+        contentType = ContentType.Application.Json,
+        configHeaders = { append(HttpHeaders.CacheControl, "no-store") },
+    )
+}
+
+context(repo: Repository)
+private suspend fun CallContext.handlePasskeyDelete() {
+    val session = requireSession()
+    val credentialId = requestParameters["credentialId"]
+    if (credentialId.isNullOrBlank()) {
+        respond(HttpStatusCode.BadRequest)
+        return
+    }
+    val deleted = repo.deletePasskeyCredential(credentialId, session.userId)
+    if (deleted) {
+        respond(HttpStatusCode.OK)
+    } else {
+        respond(HttpStatusCode.NotFound)
+    }
 }

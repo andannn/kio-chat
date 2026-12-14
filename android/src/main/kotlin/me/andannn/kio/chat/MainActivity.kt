@@ -1,9 +1,9 @@
 package me.andannn.kio.chat
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.fragment.app.FragmentActivity
 import me.andannn.kio.chat.widget.UpdateDialog
 import kio.chat.domain.AppVersion
 import androidx.compose.runtime.getValue
@@ -17,7 +17,7 @@ import me.andannn.kio.chat.ui.theme.KioChatTheme
 import org.koin.android.ext.android.getKoin
 import kotlin.time.Duration.Companion.seconds
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         enableEdgeToEdge()
@@ -28,7 +28,6 @@ class MainActivity : ComponentActivity() {
         var requiredVersion by mutableStateOf<AppVersion?>(null)
 
         val service = getKoin().get<ChatService>()
-        val restoreCredentialManager = getKoin().get<RestoreCredentialManager>()
         lifecycleScope.launch {
             while (true) {
                 val (version, error) = service.getAppVersion()
@@ -46,12 +45,10 @@ class MainActivity : ComponentActivity() {
             while (true) {
                 val (_, error) = service.checkLogin()
                 if (error == null) {
-                    launch { restoreCredentialManager.ensureRestoreKey() }
                     initialScreen = Screen.Main
                     break
                 } else if (error == ApiError.AuthenticationError) {
-                    val restored = restoreCredentialManager.tryRestoreSignIn()
-                    initialScreen = if (restored) Screen.Main else Screen.Login
+                    initialScreen = Screen.Login
                     break
                 } else {
                     delay(10.seconds)

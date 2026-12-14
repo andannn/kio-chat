@@ -4,10 +4,13 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.EC
 import dev.whyoleg.cryptography.algorithms.ECDSA
 import dev.whyoleg.cryptography.algorithms.SHA256 as CryptoSHA256
+import kio.chat.domain.AttestationObject
+import kio.chat.domain.CollectedClientData
+import kio.chat.domain.CoseEc2Key
+import kio.chat.domain.WebAuthnAuthenticationResponse
+import kio.chat.domain.WebAuthnRegistrationResponse
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.Cbor
-import kotlinx.serialization.cbor.CborLabel
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.Json
 import org.kotlincrypto.hash.sha2.SHA256
@@ -16,43 +19,6 @@ import kotlin.io.encoding.Base64
 internal val Base64UrlNoPadding = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
 
 internal val webAuthnJson = Json { ignoreUnknownKeys = true }
-
-@Serializable
-internal data class WebAuthnRegistrationResponse(
-    val id: String,
-    val rawId: String? = null,
-    val type: String = "public-key",
-    val response: RegistrationAuthenticatorResponse,
-)
-
-@Serializable
-internal data class RegistrationAuthenticatorResponse(
-    val clientDataJSON: String,
-    val attestationObject: String,
-)
-
-@Serializable
-internal data class WebAuthnAuthenticationResponse(
-    val id: String,
-    val rawId: String? = null,
-    val type: String = "public-key",
-    val response: AuthenticationAuthenticatorResponse,
-)
-
-@Serializable
-internal data class AuthenticationAuthenticatorResponse(
-    val clientDataJSON: String,
-    val authenticatorData: String,
-    val signature: String,
-    val userHandle: String? = null,
-)
-
-@Serializable
-internal data class CollectedClientData(
-    val type: String,
-    val challenge: String,
-    val origin: String,
-)
 
 internal data class VerifiedRegistration(
     val credentialId: String,
@@ -78,23 +44,8 @@ private val webAuthnCbor = Cbor {
     alwaysUseByteString = true
 }
 
-@Serializable
-private class AttestationObject(
-    val authData: ByteArray,
-)
-
-@OptIn(ExperimentalSerializationApi::class)
-@Serializable
-private class CoseEc2Key(
-    @CborLabel(1L) val kty: Long? = null,
-    @CborLabel(3L) val alg: Long? = null,
-    @CborLabel(-1L) val crv: Long? = null,
-    @CborLabel(-2L) val x: ByteArray? = null,
-    @CborLabel(-3L) val y: ByteArray? = null,
-)
-
 /**
- * Verifies a WebAuthn registration response (used by Android Restore Credentials API).
+ * Verifies a WebAuthn registration response (Passkey).
  */
 @OptIn(ExperimentalSerializationApi::class)
 internal fun verifyRegistrationResponse(
@@ -102,6 +53,7 @@ internal fun verifyRegistrationResponse(
     expectedChallenge: String,
     expectedRpId: String,
     allowedOrigins: Set<String> = emptySet(),
+    requireUserVerification: Boolean = false,
 ): VerifiedRegistration {
     val reg = webAuthnJson.decodeFromString<WebAuthnRegistrationResponse>(registrationResponseJson)
     val clientDataBytes = decodeBase64Url(reg.response.clientDataJSON)
@@ -121,6 +73,12 @@ internal fun verifyRegistrationResponse(
     require(rpIdHash.contentEquals(sha256(expectedRpId.encodeToByteArray()))) { "rpIdHash mismatch" }
 
     val flags = authData[32].toInt() and 0xFF
+    val isUserPresent = (flags and 0x01) != 0
+    require(isUserPresent) { "User present flag not set" }
+    if (requireUserVerification) {
+        val isUserVerified = (flags and 0x04) != 0
+        require(isUserVerified) { "User verification flag not set" }
+    }
     val hasAttestedCredData = (flags and 0x40) != 0
     require(hasAttestedCredData) { "Missing attested credential data flag" }
 
@@ -154,7 +112,7 @@ internal fun verifyRegistrationResponse(
 }
 
 /**
- * Verifies a WebAuthn authentication assertion (used by Android Restore Credentials API).
+ * Verifies a WebAuthn authentication assertion (Passkey).
  * Returns the new signCount on success.
  */
 internal suspend fun verifyAuthenticationResponse(
@@ -165,6 +123,7 @@ internal suspend fun verifyAuthenticationResponse(
     publicKeyYHex: String,
     previousSignCount: Long,
     allowedOrigins: Set<String> = emptySet(),
+    requireUserVerification: Boolean = false,
 ): Long {
     val clientDataBytes = decodeBase64Url(authResponse.response.clientDataJSON)
     val clientData = webAuthnJson.decodeFromString<CollectedClientData>(clientDataBytes.decodeToString())
@@ -180,6 +139,14 @@ internal suspend fun verifyAuthenticationResponse(
 
     val rpIdHash = authData.copyOfRange(0, 32)
     require(rpIdHash.contentEquals(sha256(expectedRpId.encodeToByteArray()))) { "rpIdHash mismatch" }
+
+    val flags = authData[32].toInt() and 0xFF
+    val isUserPresent = (flags and 0x01) != 0
+    require(isUserPresent) { "User present flag not set" }
+    if (requireUserVerification) {
+        val isUserVerified = (flags and 0x04) != 0
+        require(isUserVerified) { "User verification flag not set" }
+    }
 
     val signCount = readUint32BE(authData, 33)
     if (previousSignCount > 0 && signCount > 0) {

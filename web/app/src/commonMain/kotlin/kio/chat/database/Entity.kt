@@ -30,7 +30,7 @@ data class ChatSessionEntity(
 )
 
 @Serializable
-data class RestoreCredentialEntity(
+data class PasskeyCredentialEntity(
     @SerialName("credential_id")
     val credentialId: PgText,
     @SerialName("user_id")
@@ -41,8 +41,12 @@ data class RestoreCredentialEntity(
     val publicKeyY: PgText,
     @SerialName("sign_count")
     val signCount: PgInt8,
+    @SerialName("label")
+    val label: PgText,
     @SerialName("create_at")
     val createAt: PgTimestampTz,
+    @SerialName("last_used_at")
+    val lastUsedAt: PgTimestampTz?,
 )
 
 @Serializable

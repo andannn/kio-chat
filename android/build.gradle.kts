@@ -122,8 +122,8 @@ dependencies {
     implementation(libs.ktor.serialization.kotlinx.json)
 
     implementation(libs.androidx.core.splashscreen)
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.androidx.biometric)
+    implementation(libs.kotlinx.serialization.cbor)
     implementation(libs.timber)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.ktor3)
