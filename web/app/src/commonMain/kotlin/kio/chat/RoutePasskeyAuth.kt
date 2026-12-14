@@ -6,8 +6,8 @@ import io.ktor.http.HttpStatusCode
 import kio.chat.domain.PasskeyCredentialRecord
 import kio.chat.domain.PasskeyItem
 import kio.chat.domain.Repository
-import kio.chat.domain.WebAuthnAuthenticationResponse
 import kio.chat.util.Config
+import kio.chat.util.WebAuthnAuthenticationResponse
 import kio.chat.util.encodeBase64Url
 import kio.chat.util.verifyAuthenticationResponse
 import kio.chat.util.verifyRegistrationResponse
@@ -48,7 +48,11 @@ fun Route.passkeyAuthProtectedRoutes() {
 }
 
 private suspend fun CallContext.handleAssetLinks() {
-    val statements = listOf(
+    val packageNames = listOfNotNull(
+        Config.ANDROID_PACKAGE_NAME,
+        "${Config.ANDROID_PACKAGE_NAME}.debug".takeIf { !Config.ANDROID_PACKAGE_NAME.endsWith(".debug") },
+    )
+    val statements = packageNames.map { pkg ->
         AssetLinkStatement(
             relation = listOf(
                 "delegate_permission/common.handle_all_urls",
@@ -56,11 +60,11 @@ private suspend fun CallContext.handleAssetLinks() {
             ),
             target = AssetLinkStatement.AssetLinkTarget(
                 namespace = "android_app",
-                package_name = Config.ANDROID_PACKAGE_NAME,
+                package_name = pkg,
                 sha256_cert_fingerprints = Config.ANDROID_SHA256_CERT_FINGERPRINTS,
             ),
         )
-    )
+    }
     respondText(
         Json.encodeToString(statements),
         contentType = ContentType.Application.Json,

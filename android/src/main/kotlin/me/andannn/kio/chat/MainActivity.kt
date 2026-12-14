@@ -1,9 +1,9 @@
 package me.andannn.kio.chat
 
 import android.os.Bundle
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.fragment.app.FragmentActivity
 import me.andannn.kio.chat.widget.UpdateDialog
 import kio.chat.domain.AppVersion
 import androidx.compose.runtime.getValue
@@ -17,7 +17,7 @@ import me.andannn.kio.chat.ui.theme.KioChatTheme
 import org.koin.android.ext.android.getKoin
 import kotlin.time.Duration.Companion.seconds
 
-class MainActivity : FragmentActivity() {
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         enableEdgeToEdge()

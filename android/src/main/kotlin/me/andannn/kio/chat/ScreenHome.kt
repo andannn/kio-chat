@@ -63,7 +63,7 @@ sealed interface HomeUiEvent {
     data object OnLogoutClick : HomeUiEvent
     data object OnLoadPasskeys : HomeUiEvent
     data class OnAddPasskey(val activityContext: Context) : HomeUiEvent
-    data class OnDeletePasskey(val activityContext: Context, val credentialId: String) : HomeUiEvent
+    data class OnDeletePasskey(val credentialId: String) : HomeUiEvent
 }
 
 private data class HomeLayoutState(
@@ -173,13 +173,12 @@ private class HomeLayoutPresenter(
     }
 
     context(rootNavigator: RootNavigator, snackBar: SnackBarController)
-    private fun deletePasskey(activityContext: Context, credentialId: String) {
+    private fun deletePasskey(credentialId: String) {
         retainedScope.launch {
             val (_, error) = service.deletePasskey(credentialId)
             if (error != null) {
                 handleError(error)
             } else {
-                passkeyManager.removeLocalPasskey(activityContext, credentialId)
                 passkeys = passkeys.filterNot { it.credentialId == credentialId }
                 snackBar.showSnackBar("通行密钥已删除")
             }
@@ -204,7 +203,7 @@ private class HomeLayoutPresenter(
                     HomeUiEvent.OnLogoutClick -> logout()
                     HomeUiEvent.OnLoadPasskeys -> loadPasskeys()
                     is HomeUiEvent.OnAddPasskey -> addPasskey(event.activityContext)
-                    is HomeUiEvent.OnDeletePasskey -> deletePasskey(event.activityContext, event.credentialId)
+                    is HomeUiEvent.OnDeletePasskey -> deletePasskey(event.credentialId)
                 }
             }
         }
@@ -251,7 +250,7 @@ private fun Home(
             passkeys = state.passkeys,
             loading = state.passkeysLoading,
             onAddPasskey = { state.eventSink(HomeUiEvent.OnAddPasskey(context)) },
-            onDeletePasskey = { state.eventSink(HomeUiEvent.OnDeletePasskey(context, it)) },
+            onDeletePasskey = { state.eventSink(HomeUiEvent.OnDeletePasskey(it)) },
             onDismiss = { showPasskeys = false },
         )
     }
