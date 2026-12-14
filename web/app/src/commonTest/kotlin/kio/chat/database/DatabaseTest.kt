@@ -6,7 +6,9 @@ import kio.async.runPollEventLoop
 import kio.chat.db.dropAllTables
 import kio.chat.db.migrations
 import kio.postgres.conn.PgConnection
+import kio.postgres.conn.exec
 import kio.postgres.conn.openPgConnection
+import kio.postgres.conn.waitNotification
 import kio.postgres.migration.MigrationResult
 import kio.postgres.migration.migrate
 import kotlinx.coroutines.CoroutineStart

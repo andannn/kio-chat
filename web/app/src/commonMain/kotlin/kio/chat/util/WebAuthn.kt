@@ -75,6 +75,7 @@ internal fun encodeBase64Url(bytes: ByteArray): String = Base64UrlNoPadding.enco
 private val webAuthnCbor = Cbor {
     ignoreUnknownKeys = true
     preferCborLabelsOverNames = true
+    alwaysUseByteString = true
 }
 
 @Serializable
