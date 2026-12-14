@@ -13,6 +13,8 @@ import kio.postgres.conn.PgConnectionPool
 import kio.postgres.conn.openPgConnection
 import kio.tls.pem
 import kio.tls.withServerTls
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withContext
@@ -30,6 +32,8 @@ suspend fun CoroutineScope.chatApp(serverSocket: ServerSocket) {
                 LoggerInterceptor()
             ) {
                 chatLoginRoutes()
+
+                get("/.well-known/assetlinks.json") { call -> call.handleAssetLinks() }
 
                 get("/app/version") { call ->
                     call.respondText(
@@ -166,4 +170,40 @@ private fun LoggerInterceptor(): CallInterceptor = CallInterceptor { context, pr
     withContext(CoroutineLogger(newLogger)) {
         proceed(context)
     }
+}
+
+private suspend fun CallContext.handleAssetLinks() {
+    val statements = listOf(
+        AssetLinkStatement(
+            relation = listOf(
+                "delegate_permission/common.handle_all_urls",
+                "delegate_permission/common.get_login_creds",
+            ),
+            target = AssetLinkStatement.AssetLinkTarget(
+                namespace = "android_app",
+                packageName = Config.ANDROID_PACKAGE_NAME,
+                sha256CertFingerprints = Config.ANDROID_SHA256_CERT_FINGERPRINTS,
+            ),
+        )
+    )
+    respondText(
+        Json.encodeToString(statements),
+        contentType = ContentType.Application.Json,
+        configHeaders = { append(HttpHeaders.CacheControl, "public, max-age=3600") },
+    )
+}
+
+@Serializable
+private data class AssetLinkStatement(
+    val relation: List<String>,
+    val target: AssetLinkTarget,
+) {
+    @Serializable
+    data class AssetLinkTarget(
+        val namespace: String,
+        @SerialName("package_name")
+        val packageName: String,
+        @SerialName("sha256_cert_fingerprints")
+        val sha256CertFingerprints: List<String>,
+    )
 }
